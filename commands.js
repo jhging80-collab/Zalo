@@ -8,6 +8,27 @@ const menu = `🎧 /nhac tên bài hoặc ca sĩ
 🔐 Chủ bot dùng /api trong Cloud của tôi để nhập khóa Gemini, /model để chọn model, /bat và /tat để mở hoặc đóng quyền chat này.
 Tin nhắn khi bật chat, nội dung /ai và ngữ cảnh gần đây được gửi tới Google Gemini.`
 
+// Only return fixed messages. Provider errors can contain keys, IPs or project IDs.
+export async function geminiError(res) {
+  const prefix='Gemini HTTP '+res.status+' · '
+  let error
+  try { error=(await res.json())?.error } catch {}
+  const reason=Array.isArray(error?.details) ? error.details.map(x=>x?.reason).join(' ') : ''
+  const info=reason+' '+String(error?.message || '')
+  if (/leaked|compromised/i.test(info)) return prefix+'Google báo khóa bị lộ. Thu hồi và tạo khóa mới trong AI Studio.'
+  if (/unrestricted/i.test(info)) return prefix+'Giới hạn khóa cho Gemini API trong AI Studio hoặc tạo khóa mới.'
+  if (/API_KEY_IP_ADDRESS_BLOCKED|ip address.*blocked/i.test(info)) return prefix+'IP máy chủ bị hạn chế. Kiểm tra IP đi ra của BotKeep trong cấu hình khóa.'
+  if (/API_KEY_(HTTP_REFERRER|ANDROID_APP|IOS_APP)_BLOCKED|refer(r)?er.*blocked/i.test(info)) return prefix+'Khóa giới hạn cho web hoặc ứng dụng. Dùng khóa dành cho máy chủ từ AI Studio.'
+  if (/SERVICE_DISABLED|has not been used in project/i.test(info)) return prefix+'Dự án chưa bật Generative Language API. Kiểm tra Google Cloud Console.'
+  if (/API_KEY_SERVICE_BLOCKED|API_KEY_API_TARGET_BLOCKED/i.test(info)) return prefix+'Khóa chưa được phép gọi API này. Kiểm tra quyền Generative Language API.'
+  if (/API_KEY_(INVALID|EXPIRED|NOT_FOUND)|api key not valid/i.test(info)) return prefix+'Khóa không hợp lệ hoặc hết hạn. Kiểm tra khóa trong AI Studio.'
+  if (/BILLING_DISABLED/i.test(info)) return prefix+'Google báo dự án chưa bật thanh toán. Kiểm tra gói API.'
+  if (res.status===429) return prefix+'Kiểm tra hạn mức Gemini.'
+  if (res.status===403 && !error) return prefix+'Không nhận được phản hồi JSON của Google. Kiểm tra kết nối BotKeep tới Google.'
+  if (res.status===403) return prefix+'Google từ chối quyền truy cập. Kiểm tra trạng thái khóa, quyền dự án và giới hạn API trong AI Studio.'
+  return prefix+'Kiểm tra khóa và model bằng /api và /model.'
+}
+
 export function handler(api, cfg, save, request = fetch, getKey = () => process.env.GEMINI_API_KEY || '') {
   let configuring = false, choices = []
   const play = game()
@@ -63,7 +84,7 @@ export function handler(api, cfg, save, request = fetch, getKey = () => process.
         if (!choices.length || cmd==='api' || !arg) {
           const res = await request('https://generativelanguage.googleapis.com/v1beta/models?pageSize=1000',{
             headers:{'x-goog-api-key':key},signal:AbortSignal.timeout(15000)})
-          if (!res.ok) return send('Không đọc được model Gemini. HTTP ' + res.status + '. Cấu hình cũ được giữ nguyên.')
+          if (!res.ok) return send('Không đọc được model. ' + await geminiError(res) + ' Cấu hình cũ được giữ nguyên.')
           const models = (await res.json()).models.map(m=>m.supportedGenerationMethods?.includes('generateContent') ? m.name.split('/').pop() : '')
             .filter(n=>/^gemini-[\w.-]+$/.test(n) && !/image|tts|audio|robotics|computer-use|embedding|live|video/.test(n))
           if (!models.length) return send('Không tìm thấy model chat.')
@@ -154,7 +175,7 @@ export function handler(api, cfg, save, request = fetch, getKey = () => process.
         headers:{'Content-Type':'application/json','x-goog-api-key':currentKey()},
         body:JSON.stringify({contents,systemInstruction:{parts:[{text:'Trả lời ngắn gọn, mặc định bằng tiếng Việt.'}]},generationConfig:{maxOutputTokens:4096}})
       })
-      if (!res.ok) return send('Gemini HTTP ' + res.status + (res.status===429 ? ' — Kiểm tra hạn mức.' : ' — Kiểm tra khóa và model bằng /api và /model.'))
+      if (!res.ok) return send(await geminiError(res))
       const parts = (await res.json()).candidates?.[0]?.content?.parts
       const answer = parts?.filter(p=>!p.thought).map(p=>p.text).join('').trim()
       if (!answer) return send('Gemini chưa trả lời được. Thử diễn đạt khác nhé.')

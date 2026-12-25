@@ -156,3 +156,22 @@ test('Chỉ nhận khóa ở Cloud của tôi, không lưu khóa, giữ khóa t�
  assert.ok(!out.join('').includes(good))
  assert.equal(cfg.model,'gemini-test')
 })
+
+import {geminiError} from './commands.js'
+test('Chẩn đoán 403 và không chuyển tiếp thông tin nhạy cảm',async()=>{
+ for(const [reason,detail,expected] of [
+   ['SERVICE_DISABLED','','chưa bật Generative'],
+   ['API_KEY_IP_ADDRESS_BLOCKED','','IP máy chủ'],
+   ['API_KEY_SERVICE_BLOCKED','','quyền Generative'],
+   ['API_KEY_HTTP_REFERRER_BLOCKED','','giới hạn cho web'],
+   ['','reported as leaked','bị lộ'],
+   ['','unrestricted','Giới hạn khóa'],
+   ['','','từ chối quyền']
+ ]){
+   const res=Response.json({error:{message:detail+' FAKE_PRIVATE',details:[{reason}]}},{status:403})
+   const message=await geminiError(res)
+   assert.ok(message.includes(expected))
+   assert.ok(!message.includes('FAKE_PRIVATE'))
+ }
+ assert.match(await geminiError(new Response('Forbidden',{status:403})),/JSON/)
+})
