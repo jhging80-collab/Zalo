@@ -95,42 +95,65 @@ test('Tắt ngay khi đang chờ Gemini, không bị giới hạn 3 giây',async
 })
 
 import { alerts } from './alerts.js'
-test('FlowDesk chỉ báo tín hiệu mới, không trùng sau restart, bỏ tính bù và ngừng khi !off',async()=>{
+import {scanner} from './exness.js'
+test('ExnessFlow M5 BTC cần M1, tape, DOM và chỉ báo trong 30 giây', async t=>{
+ const base=1800000000000
+ t.mock.timers.enable({apis:['Date'],now:base+61000})
+ const fetchMock=async url=>{
+  const now=Date.now()
+  if(url.includes('/depth'))return Response.json({T:now,bids:[[10000,5]],asks:[[10002,1]]})
+  if(url.includes('/aggTrades'))return Response.json(Array.from({length:10},(_,i)=>({a:now+i,p:10001,q:1,T:now,m:false})))
+  const ms=url.includes('interval=1m')?60000:300000
+  return Response.json(Array.from({length:30},(_,i)=>[Math.floor(now/ms)*ms-(29-i)*ms,9999,ms===60000?10005:10050,ms===60000?9995:9950,10001,100,0,0,0,80]))
+ }
+ const f=scanner('BTCUSD',fetchMock,class {close(){}})
+ for(let i=0;i<3;i++){
+  assert.equal(f.tick().action,'WAIT')
+  await new Promise(r=>setImmediate(r))
+  t.mock.timers.tick(3000)
+ }
+ const sig=f.tick()
+ assert.equal(sig.action,'BUY',sig.lockNote)
+ assert.ok(sig.tp2>sig.tp1 && sig.tp1>sig.entry && sig.entry>sig.sl)
+ t.mock.timers.tick(21000)
+ assert.equal(f.tick().action,'WAIT')
+ f.disconnect()
+})
+test('Báo mỗi vùng một lần kể cả sau restart và dừng bằng !off',async()=>{
  const out=[], cfg={}
- const t=Date.now()
- const s={active:true,exists:true,bar:t-60000,symbol:'BTC',offset:2,plan:{d:1,ref:100,sl:90,kind:'M1'}}
- const create=()=>alerts({sendMessage:(...m)=>out.push(m)},cfg,()=>{},async(url,opts)=>{
-   assert.match(url,/api\/state/)
-   assert.equal(opts.headers.Authorization,'Bearer '+'a'.repeat(64))
-   return Response.json(s)
- },()=> 'a'.repeat(64))
+ const create=()=>alerts({sendMessage:s=>out.push(s)},cfg,()=>{},fetch,symbol=>({
+  tick:()=>({signalId:symbol+'-1',action:'BUY',zone:{kind:'test'},entry:10,sl:9,tp1:12,tp2:13,minute:0}),disconnect(){}
+ }))
  const a=create()
- await a.toggle(true,'123',1)
- await a.poll()
- assert.equal(out.length,0)
- s.bar=t
+ a.toggle(true,'123',1)
  await a.poll()
  await create().poll()
- assert.equal(out.length,1)
- assert.match(out[0][0],/102.00/)
- s.trade={t,e:101,sl:90,tp:110,d:1,replay:true,kind:'M1'}
- await a.poll()
- assert.equal(out.length,1)
- s.trade.replay=false
- await a.poll()
  assert.equal(out.length,2)
- await a.toggle(false,'123',1)
- s.demo={trade:s.trade}
+ a.toggle(false,'123',1)
  await a.poll()
  assert.equal(out.length,2)
 })
-test('Chỉ chủ có thể bật thông báo',async()=>{
- const cfg={rooms:['1:1']},out=[]
+test('Thành viên điều khiển báo trong nhóm mở, chỉ quản trị được mở lại',async()=>{
+ const cfg={rooms:[]},out=[]
  const run=handler({sendMessage:s=>out.push(s)},cfg,()=>{})
  await run(msg('!on',false))
  assert.equal(out.length,0)
- await run(msg('!off'))
- assert.match(out[0],/tắt báo/)
+ await run(msg('/bat'))
+ await run(msg('!on',false))
+ assert.match(out.at(-1),/ExnessFlow/)
+ await run(msg('!off',false))
+ assert.match(out.at(-1),/tắt báo/)
+ const tag=s=>{const m=msg(s);m.data.mentions=[{uid:'2'}];return m}
+ await run(tag('/admin @An'))
+ await run(msg('/tat',false))
+ assert.deepEqual(cfg.rooms,[])
+ await run(msg('/bat',false,'2'))
+ assert.deepEqual(cfg.rooms,[])
+ await run(msg('/bat',false))
+ assert.deepEqual(cfg.rooms,['1:1'])
+ await run(tag('/unadmin @An'))
+ await run(msg('/tat',false))
+ assert.deepEqual(cfg.rooms,['1:1'])
 })
 test('Chỉ nhận khóa ở Cloud của tôi, không lưu khóa, giữ khóa tốt nếu đổi thất bại',async()=>{
  const cfg={rooms:[]},out=[],keys=[],removed=[]

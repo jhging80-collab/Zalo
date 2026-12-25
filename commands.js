@@ -4,7 +4,8 @@ const menu = `🎧 /nhac tên bài hoặc ca sĩ
 💬 /chat on bật chat liên tục · /chat off dừng
 /ai câu hỏi · /quen xóa ngữ cảnh
 🎲 /tx tai hoặc /tx xiu trong nhóm
-📊 !on / !off báo setup FlowDesk M1 (chủ bot)
+📊 !on / !off báo ExnessFlow M5 · !status xem kết nối
+/admin @tên cấp quyền mở, đóng nhóm · /unadmin @tên thu hồi
 🔐 Chủ bot dùng /api trong Cloud của tôi để nhập khóa Gemini, /model để chọn model, /bat và /tat để mở hoặc đóng quyền chat này.
 Tin nhắn khi bật chat, nội dung /ai và ngữ cảnh gần đây được gửi tới Google Gemini.`
 
@@ -44,9 +45,24 @@ export function handler(api, cfg, save, request = fetch, getKey = () => process.
     const room = type + ':' + threadId, id = room + ':' + data.uidFrom
     const ownCloud=isSelf && type===0 && String(api.getContext?.().loginInfo?.send2me_id || '')===String(threadId) && !!threadId
     const reply=msg=>api.sendMessage('🤖 '+msg,threadId,type)
-    if (/^!(on|off)$/i.test(text)) {
-      if(!isSelf) return
-      return reply(await feed.toggle(text.toLowerCase()==='!on',threadId,type))
+    const managers=cfg.managers??={}
+    const admin=type===1 && managers[room]?.includes(String(data.uidFrom))
+    if(/^\/(un)?admin(?:\s|$)/i.test(text)){
+      if(!isSelf||type!==1)return
+      const who=String(data.mentions?.[0]?.uid||'')
+      if(data.mentions?.length!==1 || !/^[1-9]\d*$/.test(who))return reply('Hãy chọn một người bằng thẻ @ trong nhóm.')
+      const add=/^\/admin/i.test(text)
+      const ids=new Set(managers[room]||[])
+      if(add)ids.add(who)
+      else ids.delete(who)
+      managers[room]=[...ids]
+      save(cfg)
+      return reply(add?'Đã cấp quyền /bat và /tat cho người được nhắc trong nhóm này.':'Đã thu quyền quản trị bot trong nhóm này.')
+    }
+    if (/^!(on|off|status)$/i.test(text)) {
+      if(!isSelf && !admin && !cfg.rooms.includes(room))return
+      if(text.toLowerCase()==='!status')return reply(feed.status(threadId,type))
+      return reply(feed.toggle(text.toLowerCase()==='!on',threadId,type))
     }
     if(ownCloud && /^\/api$/i.test(text)){
       pendingUntil=Date.now()+120000
@@ -109,7 +125,7 @@ export function handler(api, cfg, save, request = fetch, getKey = () => process.
       } catch { return send('Chưa cập nhật Gemini. Kiểm tra Secrets và kết nối mạng.') }
       finally { configuring = false }
     }
-    if (isSelf && ['bat','tat'].includes(cmd)) {
+    if ((isSelf || admin) && ['bat','tat'].includes(cmd)) {
       cfg.rooms = cfg.rooms.filter(x => x !== room)
       if (cmd === 'bat') cfg.rooms.push(room)
       else {
@@ -120,7 +136,7 @@ export function handler(api, cfg, save, request = fetch, getKey = () => process.
         }
       }
       save(cfg)
-      return send(cmd === 'bat' ? 'Đã mở bot cho chat này. Gõ /menu. Tin nhắn khi bật chat, nội dung /ai sẽ gửi tới Google.' : 'Chỉ chủ tài khoản dùng được bot.')
+      return send(cmd === 'bat' ? 'Đã mở bot cho chat này. Gõ /menu. Tin nhắn khi bật chat, nội dung /ai sẽ gửi tới Google.' : 'Đã đóng quyền thành viên. Dùng !off riêng để ngừng thông báo.')
     }
     if (!isSelf && !cfg.rooms.includes(room)) return
     if (cmd === 'chat') {
@@ -192,5 +208,6 @@ export function handler(api, cfg, save, request = fetch, getKey = () => process.
     } finally { busy.delete(id) }
   }
   handle.poll=feed.poll
+  handle.stop=feed.stop
   return handle
 }

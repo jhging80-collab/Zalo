@@ -24,7 +24,7 @@ function report(error) {
   if(['EACCES','EROFS','ENOSPC'].includes(reason)) console.error('Kiểm tra quyền ghi và dung lượng thư mục data.')
 }
 async function main() {
-  console.log('Zalo BotKeep 5.0.1 • Node',process.version)
+  console.log('Zalo BotKeep 6.0.0 • Node',process.version)
   if (process.env.HTTPS_PROXY || process.env.https_proxy) {
     if (http.setGlobalProxyFromEnv) http.setGlobalProxyFromEnv()
     else console.warn('Máy chủ có proxy. Hãy chọn Node.js 24 bản mới nhất nếu lỗi mạng.')
@@ -45,7 +45,9 @@ async function main() {
   } else {
     stage='ghi data/setup.json'
     cfg.rooms = []
-    cfg.alerts = {}
+    cfg.exness = {}
+    cfg.managers = {}
+    delete cfg.alerts
     save(config,cfg)
     try {
       stage='tạo QR từ Zalo'
@@ -66,15 +68,14 @@ async function main() {
   stage="lưu data/session.json"
   save(session,{...auth,cookie:api.getCookie().toJSON().cookies})
   stage="kết nối nhận tin Zalo"
-  const handle = handler(api,cfg,({model,rooms,alerts={}})=>save(config,{model,rooms,
-    alerts:Object.fromEntries(Object.entries(alerts).filter(([,v])=>!v.pending))}))
+  const handle = handler(api,cfg,({model,rooms,exness={},managers={}})=>save(config,{model,rooms,exness,managers}))
   let timer
   api.listener.on('connected',()=>{
     clearInterval(timer)
     handle.poll()
-    timer=setInterval(handle.poll,20000)
+    timer=setInterval(handle.poll,1000)
   })
-  api.listener.on('disconnected',()=>clearInterval(timer))
+  api.listener.on('disconnected',()=>{clearInterval(timer);handle.stop()})
   api.listener.on('message',m=>handle(m).catch(()=>console.error('Không xử lý được tin nhắn.')))
   api.listener.on('connected',()=>console.log('Bot đã kết nối. Gửi /menu từ tài khoản của bạn.'))
   api.listener.on('error',()=>console.error('Lỗi kết nối Zalo.'))

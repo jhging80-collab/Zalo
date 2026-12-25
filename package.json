@@ -1,1 +1,1 @@
-{"name":"zalo-bot","version":"5.0.2","type":"module","scripts":{"start":"node index.js","test":"node --test"},"dependencies":{"zca-js":"^2.4.0"},"main":"index.js","engines":{"node":">=20"}}
+{"name":"zalo-bot","version":"6.0.0","type":"module","scripts":{"start":"node index.js","test":"node --test"},"dependencies":{"ws":"^8.23.4","zca-js":"^2.4.0"},"main":"index.js","engines":{"node":">=20"}}

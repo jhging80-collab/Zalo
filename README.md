@@ -10,11 +10,18 @@
 
 Trên tài khoản đã quét QR, mở **Cloud của tôi** trong Zalo. Gửi `/api`, chờ đúng lời nhắc rồi gửi riêng khóa Gemini trong 2 phút. Dùng `/huy` để hủy. Bot thử thu hồi tin và kiểm tra danh sách model của Google. Khóa mới chỉ nằm trong RAM, dùng chung cho các chat đã cấp quyền. Khởi động lại sẽ dùng lại GEMINI_API_KEY nếu đã đặt. Không gửi khóa trong nhóm hay cho người khác. Thu hồi không đảm bảo xóa bản sao đã đồng bộ. Nếu Zalo không hỗ trợ nhận tin Cloud của tôi, dùng Secrets rồi gửi /model.
 
-## V5 · Báo FlowDesk M1
+## V6 · ExnessFlow M5
 
-1. Trên FlowDesk, mở Auto Paper Trade → Khóa khôi phục. Đặt khóa 64 ký tự hex này trong BotKeep Secrets với tên FLOWDESK_KEY. Không đưa khóa lên GitHub hoặc Zalo. Khóa có quyền điều khiển bot mô phỏng, chỉ dùng trên máy chủ bạn tin cậy.
-2. Bật Auto Paper Trade trên FlowDesk và khởi động lại bot Zalo. Dùng tài khoản chủ gửi `!on` tại chat cần nhận tin. Tất cả người trong chat đọc được thông báo. Gửi `!off` để ngừng. Lệnh này độc lập với /bat và /tat.
-3. Bot chỉ đọc trạng thái mỗi 20 giây. Báo riêng giai đoạn chờ và lệnh mô phỏng hoặc demo khi có, không đặt lệnh. Bỏ qua trạng thái đã có lúc bật, tính bù và nến quá 3 phút. Có thể bỏ lỡ tín hiệu biến mất giữa hai lần kiểm tra. Nếu không có thông báo, xem Console và trạng thái Auto Paper Trade.
+Giữ thư mục data khi nâng cấp. Cài lại phụ thuộc bằng npm ci rồi chạy npm start. Gửi lại !on ở từng chat muốn nhận tin. Bot không dùng khóa FlowDesk.
+
+- Chủ bot gửi /bat để mở nhóm. Tất cả thành viên nhóm đã mở dùng được !on, !off, !status, chat AI, nhạc và tài xỉu. Thao tác bật hoặc tắt báo áp dụng cho cả nhóm.
+- Chủ bot dùng /admin @tên hoặc /unadmin @tên và chọn đúng người từ gợi ý Zalo. Quản trị viên bot được dùng /bat, /tat và điều khiển thông báo của nhóm đó ngay cả khi nhóm đóng. Chỉ chủ bot thay khóa, model chung và quyền quản trị.
+- /tat đóng quyền thành viên. Gửi thêm !off để dừng thông báo.
+- !on theo dõi cả XAU/USD và BTC/USD. !status xem trạng thái nguồn Binance. !off dừng báo cho chat hiện tại.
+
+Bot chạy độc lập theo quy tắc ExnessFlow M5 tại thời điểm đóng gói. Cấu hình Pro mặc định, offset và hoa hồng bằng 0, spread XAU 0.12 và BTC 8. Không đồng bộ thay đổi trên web, lệnh mô phỏng, thời gian nghỉ hay cài đặt riêng trong trình duyệt. Dữ liệu mạng và thời điểm quét có thể làm tín hiệu khác web. Không cần mở web.
+
+Bot kiểm tra mỗi giây, báo tối đa một lần mỗi vùng khi M1 xác nhận trong 30 giây đầu và đủ điều kiện giao dịch, sổ lệnh, chi phí. Chỉ gửi thông báo, không đặt lệnh. Nếu BotKeep không truy cập được Binance Futures, bot sẽ chờ dữ liệu mới.
 
 ## Lệnh
 
