@@ -1,6 +1,6 @@
 # Zalo Bot cho BotKeep
 
-1. Tạo máy chủ Node.js 22 hoặc 24 trên BotKeep. Chọn ZIP và tải nguyên gói này lên. Thư mục gốc chứa package.json. Lệnh cài đặt là npm ci và lệnh chạy là npm start (hoặc node index.js). Chỉ chạy một tiến trình, không dùng Nodemon. Không cần mở cổng web.
+1. Tạo máy chủ Node.js 24 bản mới nhất trên BotKeep. Chọn ZIP và tải nguyên gói này lên. Thư mục gốc chứa package.json. Lệnh cài đặt là npm ci và lệnh chạy là npm start (hoặc node index.js). Chỉ chạy một tiến trình, không dùng Nodemon. Không cần mở cổng web.
 2. Nếu muốn giữ khóa Gemini sau khi restart, trong Secrets, tạo GEMINI_API_KEY bằng khóa từ https://aistudio.google.com/apikey rồi khởi động máy chủ. Có thể bỏ qua để chỉ chơi và nghe nhạc. Mỗi lần đổi khóa, lưu Secret và khởi động lại bot.
 3. Khi Console báo có QR, mở Files → data → qr.png trên thiết bị khác rồi dùng Zalo trên điện thoại quét và xác nhận. Nếu QR hết hạn, tải lại ảnh mới. Nếu chỉ có điện thoại, thử lưu ảnh rồi chọn từ thư viện trong màn hình quét QR của Zalo. Không chia sẻ ảnh. Sau khi đăng nhập, bot xóa ảnh và lưu phiên.
 4. Từ tài khoản đã quét QR, gửi /api để kiểm tra khóa và chọn tự động một model. /model hoặc /modal liệt kê các lựa chọn từ Google. Gửi /model 2 để chọn số 2 cho tất cả chat. Danh sách không đảm bảo hạn mức. Nếu chưa có Secret, dùng cách nhập riêng bên dưới.
