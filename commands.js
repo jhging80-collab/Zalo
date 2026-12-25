@@ -1,9 +1,11 @@
+import { alerts } from './alerts.js'
 import { game } from './game.js'
 const menu = `🎧 /nhac tên bài hoặc ca sĩ
 💬 /chat on bật chat liên tục · /chat off dừng
 /ai câu hỏi · /quen xóa ngữ cảnh
 🎲 /tx tai hoặc /tx xiu trong nhóm
-🔐 Chủ bot dùng /api để kiểm tra khóa trong BotKeep Secrets, /model để chọn model, /bat và /tat để mở hoặc đóng quyền chat này.
+📊 !on / !off báo setup FlowDesk M1 (chủ bot)
+🔐 Chủ bot dùng /api trong Cloud của tôi để nhập khóa Gemini, /model để chọn model, /bat và /tat để mở hoặc đóng quyền chat này.
 Tin nhắn khi bật chat, nội dung /ai và ngữ cảnh gần đây được gửi tới Google Gemini.`
 
 export function handler(api, cfg, save, request = fetch, getKey = () => process.env.GEMINI_API_KEY || '') {
@@ -11,12 +13,38 @@ export function handler(api, cfg, save, request = fetch, getKey = () => process.
   const play = game()
   const sessions = new Map()
   const memory = new Map(), busy = new Set(), cooldown = new Map()
-  return async ({data, threadId, type, isSelf}) => {
+  const feed=alerts(api,cfg,save,request)
+  let pendingUntil=0, runtimeKey=''
+  const currentKey=()=>runtimeKey || getKey().trim()
+  const handle=async ({data, threadId, type, isSelf}) => {
     if (typeof data.content !== 'string') return
     const text = data.content.trim()
     if (!text || (isSelf && text.startsWith('🤖'))) return
     const room = type + ':' + threadId, id = room + ':' + data.uidFrom
-    const match = text.match(/^\/(\S+)(?:\s+([\s\S]+))?$/)
+    const ownCloud=isSelf && type===0 && String(api.getContext?.().loginInfo?.send2me_id || '')===String(threadId) && !!threadId
+    const reply=msg=>api.sendMessage('🤖 '+msg,threadId,type)
+    if (/^!(on|off)$/i.test(text)) {
+      if(!isSelf) return
+      return reply(await feed.toggle(text.toLowerCase()==='!on',threadId,type))
+    }
+    if(ownCloud && /^\/api$/i.test(text)){
+      pendingUntil=Date.now()+120000
+      sessions.get(id)?.abort()
+      sessions.delete(id)
+      return reply('Nhập API key Gemini trong 2 phút, hoặc /huy. Khóa chỉ giữ trong RAM. Bot sẽ thử thu hồi tin nhưng khóa có thể còn trên thiết bị đã đồng bộ. Dùng /model nếu đã đặt Secret.')
+    }
+    let entered=''
+    if(ownCloud && pendingUntil>Date.now()){
+      pendingUntil=0
+      if(text.startsWith('/'))return reply('Đã hủy nhập khóa.')
+      let removed=false
+      try{await api.undo({msgId:data.msgId,cliMsgId:data.cliMsgId},threadId,type);removed=true}catch{}
+      if(!removed)await reply('Không thu hồi được tin. Hãy tự thu hồi tin chứa khóa.')
+      if(!/^[A-Za-z0-9._-]{25,250}$/.test(text))return reply('Định dạng khóa không hợp lệ. Gõ /api để nhập lại.')
+      entered=text
+    }
+    if(!entered && /AIza[\w-]{30,}|^AQ\.[\w.-]{20,}|^[a-f0-9]{64}$/i.test(text))return
+    const match = entered ? [null,"api"] : text.match(/^\/(\S+)(?:\s+([\s\S]+))?$/)
     const session = sessions.get(id)
     if (!match && (!session || text.startsWith('/'))) return
     const cmd = match ? match[1].toLowerCase() : 'ai'
@@ -29,7 +57,8 @@ export function handler(api, cfg, save, request = fetch, getKey = () => process.
       configuring = true
       try {
         if (cmd==='api' && arg) return send('Đừng gửi khóa qua chat. Nếu đã gửi, hãy thu hồi khóa đó rồi gõ /api riêng.')
-        const key = getKey().trim()
+        const key = entered || currentKey()
+        if(cmd==='api' && !key)return send('Gõ /api trong Cloud của tôi để nhập khóa hoặc đặt GEMINI_API_KEY trong BotKeep Secrets.')
         if (!key) return send('Thêm GEMINI_API_KEY vào Secrets của BotKeep, khởi động lại rồi gõ /api.')
         if (!choices.length || cmd==='api' || !arg) {
           const res = await request('https://generativelanguage.googleapis.com/v1beta/models?pageSize=1000',{
@@ -44,6 +73,7 @@ export function handler(api, cfg, save, request = fetch, getKey = () => process.
           if (cmd==='api' || !choices.includes(cfg.model)) {
             const model = choices.includes(cfg.model) ? cfg.model : choices.find(n=>n.endsWith('-flash')) || choices[0]
             save({...cfg,model})
+            if(entered) runtimeKey=entered
             cfg.model = model
             memory.clear()
           }
@@ -79,7 +109,7 @@ export function handler(api, cfg, save, request = fetch, getKey = () => process.
         return send('Đã tắt chat liên tục cho bạn ở đây. Gõ /quen nếu muốn xóa ngữ cảnh.')
       }
       if (arg.toLowerCase() === 'on') {
-        if (!getKey().trim() || !cfg.model) return send('Chủ bot cần gõ /api trước.')
+        if (!currentKey() || !cfg.model) return send('Chủ bot cần gõ /api trước.')
         if (!session) sessions.set(id,new AbortController())
         return send('Đã bật. Tin nhắn văn bản thông thường của bạn ở đây sẽ gửi tới Gemini. Gõ /chat off để dừng.')
       }
@@ -92,7 +122,7 @@ export function handler(api, cfg, save, request = fetch, getKey = () => process.
     cooldown.set(id, now + 3000)
     if (cmd === 'menu' || cmd === 'help') return send(menu)
     if (cmd === 'tx' || cmd === 'taixiu') return type===1 ? play(room,data,arg,send) : send('Hãy chơi trong nhóm nhé.')
-    if (cmd === 'ai' && (!getKey().trim() || !cfg.model)) return send('Chủ bot cần gõ /api trước.')
+    if (cmd === 'ai' && (!currentKey() || !cfg.model)) return send('Chủ bot cần gõ /api trước.')
     if (busy.has(id)) return send('Chờ lệnh trước hoàn tất nhé.')
     if (cmd === 'quen') {
       memory.delete(id)
@@ -121,7 +151,7 @@ export function handler(api, cfg, save, request = fetch, getKey = () => process.
       const contents = [...history,{role:'user',parts:[{text:arg}]}]
       const res = await request('https://generativelanguage.googleapis.com/v1beta/models/' + cfg.model + ':generateContent',{
         method:'POST',signal:AbortSignal.any([AbortSignal.timeout(60000), ...(!match ? [session.signal] : [])]),
-        headers:{'Content-Type':'application/json','x-goog-api-key':getKey().trim()},
+        headers:{'Content-Type':'application/json','x-goog-api-key':currentKey()},
         body:JSON.stringify({contents,systemInstruction:{parts:[{text:'Trả lời ngắn gọn, mặc định bằng tiếng Việt.'}]},generationConfig:{maxOutputTokens:4096}})
       })
       if (!res.ok) return send('Gemini HTTP ' + res.status + (res.status===429 ? ' — Kiểm tra hạn mức.' : ' — Kiểm tra khóa và model bằng /api và /model.'))
@@ -140,4 +170,6 @@ export function handler(api, cfg, save, request = fetch, getKey = () => process.
       return send(cmd==='ai' ? 'Lỗi kết nối Gemini.' : 'Chưa lấy được nhạc từ iTunes.')
     } finally { busy.delete(id) }
   }
+  handle.poll=feed.poll
+  return handle
 }

@@ -93,3 +93,66 @@ test('Tắt ngay khi đang chờ Gemini, không bị giới hạn 3 giây',async
  assert.equal(sent.length,2)
  assert.match(sent[1],/Đã tắt/)
 })
+
+import { alerts } from './alerts.js'
+test('FlowDesk chỉ báo tín hiệu mới, không trùng sau restart, bỏ tính bù và ngừng khi !off',async()=>{
+ const out=[], cfg={}
+ const t=Date.now()
+ const s={active:true,exists:true,bar:t-60000,symbol:'BTC',offset:2,plan:{d:1,ref:100,sl:90,kind:'M1'}}
+ const create=()=>alerts({sendMessage:(...m)=>out.push(m)},cfg,()=>{},async(url,opts)=>{
+   assert.match(url,/api\/state/)
+   assert.equal(opts.headers.Authorization,'Bearer '+'a'.repeat(64))
+   return Response.json(s)
+ },()=> 'a'.repeat(64))
+ const a=create()
+ await a.toggle(true,'123',1)
+ await a.poll()
+ assert.equal(out.length,0)
+ s.bar=t
+ await a.poll()
+ await create().poll()
+ assert.equal(out.length,1)
+ assert.match(out[0][0],/102.00/)
+ s.trade={t,e:101,sl:90,tp:110,d:1,replay:true,kind:'M1'}
+ await a.poll()
+ assert.equal(out.length,1)
+ s.trade.replay=false
+ await a.poll()
+ assert.equal(out.length,2)
+ await a.toggle(false,'123',1)
+ s.demo={trade:s.trade}
+ await a.poll()
+ assert.equal(out.length,2)
+})
+test('Chỉ chủ có thể bật thông báo',async()=>{
+ const cfg={rooms:['1:1']},out=[]
+ const run=handler({sendMessage:s=>out.push(s)},cfg,()=>{})
+ await run(msg('!on',false))
+ assert.equal(out.length,0)
+ await run(msg('!off'))
+ assert.match(out[0],/tắt báo/)
+})
+test('Chỉ nhận khóa ở Cloud của tôi, không lưu khóa, giữ khóa tốt nếu đổi thất bại',async()=>{
+ const cfg={rooms:[]},out=[],keys=[],removed=[]
+ const api={getContext:()=>({loginInfo:{send2me_id:'99'}}),undo:(_,id)=>removed.push(id),sendMessage:s=>out.push(s)}
+ const good='a'.repeat(39),bad='b'.repeat(39)
+ const run=handler(api,cfg,c=>out.push(JSON.stringify(c)),async(url,o)=>{
+   keys.push(o.headers['x-goog-api-key'])
+   if(keys.at(-1)===bad)return new Response('',{status:403})
+   if(url.includes('generateContent'))return Response.json({candidates:[{content:{parts:[{text:'ok'}]}}]})
+   return Response.json({models:[{name:'models/gemini-test',supportedGenerationMethods:['generateContent']}]})
+ },()=> '')
+ const cloud=s=>run({...msg(s,true,'99'),type:0})
+ await cloud('/api')
+ await run({...msg(good,true,'98'),type:0})
+ await run(msg(good))
+ assert.equal(keys.length,0)
+ await cloud(good)
+ await cloud('/api')
+ await cloud(bad)
+ await cloud('/ai hi')
+ assert.deepEqual(keys,[good,bad,good])
+ assert.deepEqual(removed,['99','99'])
+ assert.ok(!out.join('').includes(good))
+ assert.equal(cfg.model,'gemini-test')
+})

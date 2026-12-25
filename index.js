@@ -17,7 +17,7 @@ async function main() {
   const cfg = read(config) || {model:'',rooms:[]}
   let auth = read(session)
   rmSync(qr,{force:true})
-  if (!process.env.GEMINI_API_KEY?.trim()) console.log('Chưa đặt GEMINI_API_KEY trong Secrets. Nhạc và tài xỉu vẫn hoạt động.')
+  if (!process.env.GEMINI_API_KEY?.trim()) console.log('Có thể dùng /api trong Cloud của tôi. Nhạc và tài xỉu vẫn hoạt động.')
   const zalo = new Zalo({selfListen:true,logging:false})
   let api
   if (auth) {
@@ -25,6 +25,7 @@ async function main() {
     catch { console.log('Không dùng được phiên cũ. Kiểm tra mạng hoặc dừng bot và xóa data/session.json rồi khởi động lại để quét lại.'); process.exit(1) }
   } else {
     cfg.rooms = []
+    cfg.alerts = {}
     save(config,cfg)
     try {
       api = await zalo.loginQR({}, e=>{
@@ -39,7 +40,15 @@ async function main() {
     } finally { rmSync(qr,{force:true}) }
   }
   save(session,{...auth,cookie:api.getCookie().toJSON().cookies})
-  const handle = handler(api,cfg,({model,rooms})=>save(config,{model,rooms}))
+  const handle = handler(api,cfg,({model,rooms,alerts={}})=>save(config,{model,rooms,
+    alerts:Object.fromEntries(Object.entries(alerts).filter(([,v])=>!v.pending))}))
+  let timer
+  api.listener.on('connected',()=>{
+    clearInterval(timer)
+    handle.poll()
+    timer=setInterval(handle.poll,20000)
+  })
+  api.listener.on('disconnected',()=>clearInterval(timer))
   process.once('SIGTERM',()=>process.exit(0))
   process.once('SIGINT',()=>process.exit(0))
   api.listener.on('message',m=>handle(m).catch(()=>console.error('Không xử lý được tin nhắn.')))
